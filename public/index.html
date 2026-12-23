@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>strip-ai-meta — Clean Image Metadata Locally</title>
+  <style>
+    :root {
+      --bg: #f6f5f2;
+      --surface: #ffffff;
+      --surface-alt: #efede8;
+      --ink: #1c1b18;
+      --muted: #5c5852;
+      --border: #dcd6ca;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-ink: #ffffff;
+      --ok: #15803d;
+      --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+    main {
+      max-width: 70ch;
+      margin: 0 auto;
+      padding: 48px 20px 72px;
+    }
+    h1 {
+      font-size: clamp(1.85rem, 3.2vw, 2.4rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      margin: 0 0 10px;
+      overflow-wrap: break-word;
+    }
+    .lead {
+      margin: 0 0 28px;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+    .drop {
+      background: var(--surface);
+      border: 1.5px dashed var(--border);
+      border-radius: 10px;
+      padding: 40px 24px;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: 0 2px 10px rgba(28, 27, 24, 0.04);
+      transition: border-color 140ms ease-out, background-color 140ms ease-out;
+    }
+    .drop:hover, .drop.over {
+      border-color: var(--accent);
+      background: #fafaf8;
+    }
+    .drop-title {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .drop-sub {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .btn {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 10px 20px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 120ms ease-out;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn:focus-visible, .drop:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 16px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .options input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .results {
+      margin-top: 28px;
+      display: grid;
+      gap: 12px;
+    }
+    .item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 16px;
+      align-items: center;
+    }
+    .item-name {
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .item-meta {
+      font-size: 0.875rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+    .item-hints {
+      font-size: 0.85rem;
+      color: var(--warn);
+      margin-top: 4px;
+    }
+    .item-clean {
+      font-size: 0.85rem;
+      color: var(--ok);
+      margin-top: 4px;
+    }
+    .dl {
+      padding: 8px 14px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .dl:hover { background: var(--border); }
+    .note {
+      margin-top: 40px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .drop, .btn { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>strip-ai-meta</h1>
+    <p class="lead">Losslessly remove EXIF, XMP, IPTC, and C2PA Content Credentials from JPEG, PNG, and WebP images right in your browser. Nothing leaves your device.</p>
+
+    <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose or drop images">
+      <div class="drop-title">Drop JPEG, PNG, or WebP files here</div>
+      <div class="drop-sub">Preserves original pixels and color profiles by default</div>
+      <button id="pick" class="btn" type="button">Select images</button>
+      <input id="file" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden />
+    </div>
+
+    <label class="options">
+      <input id="reencode" type="checkbox" />
+      <span>Also re-encode pixels via Canvas (slight JPEG/WebP quality loss; strips color profiles too)</span>
+    </label>
+
+    <div id="results" class="results" aria-live="polite"></div>
+
+    <p class="note">
+      Default mode strips metadata chunks (<code>APP1</code>, <code>APP11/C2PA</code>, <code>APP13</code>, PNG <code>tEXt/iTXt/caBX/eXIf</code>, WebP <code>EXIF/XMP</code>) without touching image pixels. Neither mode removes invisible pixel-level watermarks (such as SynthID) or prevents visual AI classifiers.
+    </p>
+  </main>
+
+  <script>
+    const AI_HINTS = [
+      "c2pa", "jumbf", "digitalsourcetype", "trainedalgorithmicmedia",
+      "compositewithtrainedalgorithmicmedia", "firefly", "gemini",
+      "midjourney", "dall-e", "stable diffusion", "comfyui", "automatic1111", "parameters"
+    ];
+    const JPEG_STANDALONE = new Set([0x00,0x01,0xd0,0xd1,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9]);
+    const JPEG_DROP = { 0xe1: "APP1(EXIF/XMP)", 0xeb: "APP11(C2PA/JUMBF)", 0xed: "APP13(IPTC)", 0xfe: "COM" };
+    const PNG_DROP = new Set(["tEXt", "zTXt", "iTXt", "eXIf", "caBX", "tIME"]);
+    const WEBP_DROP = new Set(["EXIF", "XMP ", "C2PA", "JUMB"]);
+    const dec = new TextDecoder("latin1");
+
+    function detectHints(bytes) {
+      const low = dec.decode(bytes).toLowerCase();
+      return AI_HINTS.filter((h) => low.includes(h));
+    }
+
+    function concatChunks(parts) {
+      const total = parts.reduce((s, p) => s + p.length, 0);
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const p of parts) { out.set(p, off); off += p.length; }
+      return out;
+    }
+
+    function stripJpeg(u8) {
+      if (u8[0] !== 0xff || u8[1] !== 0xd8) throw new Error("Invalid JPEG");
+      const parts = [u8.slice(0, 2)], removed = [], hints = new Set();
+      let i = 2;
+      while (i < u8.length) {
+        if (u8[i] !== 0xff) throw new Error("Invalid JPEG marker");
+        while (i < u8.length && u8[i] === 0xff) i++;
+        if (i >= u8.length) break;
+        const marker = u8[i++];
+        if (JPEG_STANDALONE.has(marker)) {
+          parts.push(new Uint8Array([0xff, marker]));
+          if (marker === 0xd9) break;
+          continue;
+        }
+        if (i + 2 > u8.length) throw new Error("Truncated JPEG");
+        const segLen = (u8[i] << 8) | u8[i + 1];
+        if (segLen < 2 || i + segLen > u8.length) throw new Error("Invalid JPEG segment");
+        if (marker === 0xda) {
+          parts.push(new Uint8Array([0xff, marker]), u8.slice(i));
+          break;
+        }
+        if (JPEG_DROP[marker]) {
+          removed.push(JPEG_DROP[marker]);
+          detectHints(u8.slice(i + 2, i + segLen)).forEach((h) => hints.add(h));
+        } else {
+          parts.push(new Uint8Array([0xff, marker]), u8.slice(i, i + segLen));
+        }
+        i += segLen;
+      }
+      return { bytes: concatChunks(parts), removed, hints: [...hints].sort(), mime: "image/jpeg", ext: "jpg" };
+    }
+
+    function stripPng(u8) {
+      const sig = [0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
+      if (!sig.every((b, idx) => u8[idx] === b)) throw new Error("Invalid PNG");
+      const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      const parts = [u8.slice(0, 8)], removed = [], hints = new Set();
+      let i = 8;
+      while (i < u8.length) {
+        if (i + 8 > u8.length) throw new Error("Truncated PNG");
+        const len = view.getUint32(i, false);
+        const type = dec.decode(u8.slice(i + 4, i + 8));
+        const total = 12 + len;
+        if (i + total > u8.length) throw new Error("Truncated PNG chunk");
+        if (PNG_DROP.has(type)) {
+          removed.push(type);
+          detectHints(u8.slice(i + 8, i + 8 + len)).forEach((h) => hints.add(h));
+        } else {
+          parts.push(u8.slice(i, i + total));
+        }
+        i += total;
+        if (type === "IEND") break;
+      }
+      return { bytes: concatChunks(parts), removed, hints: [...hints].sort(), mime: "image/png", ext: "png" };
+    }
+
+    function stripWebp(u8) {
+      if (u8.length < 12 || dec.decode(u8.slice(0, 4)) !== "RIFF" || dec.decode(u8.slice(8, 12)) !== "WEBP") {
+        throw new Error("Invalid WebP");
+      }
+      const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      const body = [], removed = [], hints = new Set();
+      let i = 12;
+      while (i < u8.length) {
+        if (i + 8 > u8.length) throw new Error("Truncated WebP");
+        const fourcc = dec.decode(u8.slice(i, i + 4));
+        const size = view.getUint32(i + 4, true);
+        const padded = size + (size & 1);
+        if (i + 8 + padded > u8.length) throw new Error("Truncated WebP chunk");
+        const payload = u8.slice(i + 8, i + 8 + size);
+        if (WEBP_DROP.has(fourcc)) {
+          removed.push(fourcc.trim());
+          detectHints(payload).forEach((h) => hints.add(h));
+        } else {
+          const chunk = u8.slice(i, i + 8 + padded);
+          if (fourcc === "VP8X" && size >= 1) chunk[8] &= ~0x0c;
+          body.push(chunk);
+        }
+        i += 8 + padded;
+      }
+      const bodyBytes = concatChunks(body);
+      const header = new Uint8Array(12);
+      header.set([0x52,0x49,0x46,0x46, 0,0,0,0, 0x57,0x45,0x42,0x50]);
+      new DataView(header.buffer).setUint32(4, 4 + bodyBytes.length, true);
+      return { bytes: concatChunks([header, bodyBytes]), removed, hints: [...hints].sort(), mime: "image/webp", ext: "webp" };
+    }
+
+    function stripLossless(u8) {
+      if (u8[0] === 0xff && u8[1] === 0xd8) return stripJpeg(u8);
+      if (u8[0] === 0x89 && u8[1] === 0x50) return stripPng(u8);
+      if (u8.length >= 12 && dec.decode(u8.slice(0, 4)) === "RIFF" && dec.decode(u8.slice(8, 12)) === "WEBP") return stripWebp(u8);
+      throw new Error("Unsupported format (use JPEG, PNG, or WebP)");
+    }
+
+    function reencodeCanvas(file, mime) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvas.getContext("2d").drawImage(img, 0, 0);
+          URL.revokeObjectURL(url);
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Canvas export failed")), mime, 0.95);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not decode image")); };
+        img.src = url;
+      });
+    }
+
+    const drop = document.getElementById("drop");
+    const fileInput = document.getElementById("file");
+    const pick = document.getElementById("pick");
+    const reencodeBox = document.getElementById("reencode");
+    const results = document.getElementById("results");
+
+    pick.addEventListener("click", (e) => { e.stopPropagation(); fileInput.click(); });
+    drop.addEventListener("click", () => fileInput.click());
+    drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      drop.classList.remove("over");
+      handleFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener("change", () => handleFiles(fileInput.files));
+
+    async function handleFiles(files) {
+      const list = [...files];
+      if (!list.length) return;
+      for (const file of list) {
+        await processOne(file, list.length === 1);
+      }
+      fileInput.value = "";
+    }
+
+    async function processOne(file, autoDownload) {
+      const card = document.createElement("div");
+      card.className = "item";
+      const left = document.createElement("div");
+      const nameEl = document.createElement("div");
+      nameEl.className = "item-name";
+      nameEl.textContent = file.name;
+      const metaEl = document.createElement("div");
+      metaEl.className = "item-meta";
+      metaEl.textContent = "Processing...";
+      left.append(nameEl, metaEl);
+      card.append(left);
+      results.prepend(card);
+
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const res = stripLossless(buf);
+        let outBlob = new Blob([res.bytes], { type: res.mime });
+        let modeLabel = "Lossless";
+
+        if (reencodeBox.checked) {
+          outBlob = await reencodeCanvas(outBlob, res.mime);
+          modeLabel = "Lossless + Canvas re-encode";
+        }
+
+        const dot = file.name.lastIndexOf(".");
+        const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+        const cleanName = `${base}_clean.${res.ext}`;
+        const url = URL.createObjectURL(outBlob);
+
+        const beforeKb = (file.size / 1024).toFixed(1);
+        const afterKb = (outBlob.size / 1024).toFixed(1);
+        const chunksText = res.removed.length ? `stripped ${res.removed.length} chunk(s): ${res.removed.join(", ")}` : "no metadata chunks found";
+        metaEl.textContent = `${modeLabel} · ${beforeKb} KB → ${afterKb} KB · ${chunksText}`;
+
+        const badge = document.createElement("div");
+        if (res.hints.length) {
+          badge.className = "item-hints";
+          badge.textContent = `AI flags removed: ${res.hints.join(", ")}`;
+        } else {
+          badge.className = "item-clean";
+          badge.textContent = res.removed.length ? "Metadata cleared" : "Already clean";
+        }
+        left.append(badge);
+
+        const dl = document.createElement("a");
+        dl.className = "dl";
+        dl.href = url;
+        dl.download = cleanName;
+        dl.textContent = "Download";
+        card.append(dl);
+
+        if (autoDownload) dl.click();
+      } catch (err) {
+        metaEl.textContent = `Error: ${err.message}`;
+      }
+    }
+  </script>
+</body>
+</html>
