@@ -250,18 +250,26 @@
     async function processOne(file, autoDownload) {
       const tr = document.createElement("tr");
       const tdName = document.createElement("td");
+      tdName.className = "col-file";
       tdName.textContent = file.name;
       const tdBefore = document.createElement("td");
-      tdBefore.className = "num";
+      tdBefore.className = "num col-before";
+      tdBefore.dataset.label = "Before";
       tdBefore.innerHTML = fmtSize(file.size);
       const tdAfter = document.createElement("td");
-      tdAfter.className = "num";
+      tdAfter.className = "num col-after";
+      tdAfter.dataset.label = "After";
       tdAfter.textContent = "-";
       const tdChunks = document.createElement("td");
+      tdChunks.className = "col-chunks";
+      tdChunks.dataset.label = "Chunks";
       tdChunks.textContent = "Processing";
       const tdFlags = document.createElement("td");
+      tdFlags.className = "col-flags";
+      tdFlags.dataset.label = "AI flags";
       tdFlags.textContent = "-";
       const tdOut = document.createElement("td");
+      tdOut.className = "col-out";
 
       tr.append(tdName, tdBefore, tdAfter, tdChunks, tdFlags, tdOut);
       logBody.prepend(tr);
