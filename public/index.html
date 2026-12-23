@@ -81,12 +81,13 @@
 
   <script>
     const AI_HINTS = [
-      "c2pa", "jumbf", "digitalsourcetype", "trainedalgorithmicmedia",
-      "compositewithtrainedalgorithmicmedia", "firefly", "gemini",
-      "midjourney", "dall-e", "stable diffusion", "comfyui", "automatic1111", "parameters"
+      "c2pa", "jumbf", "contentcredentials", "digitalsourcetype", "algorithmicmedia",
+      "trainedalgorithmicmedia", "compositewithtrainedalgorithmicmedia", "firefly",
+      "generative fill", "gemini", "imagen", "synthid", "openai", "chatgpt",
+      "dall-e", "midjourney", "stable diffusion", "flux", "comfyui", "automatic1111", "parameters"
     ];
     const JPEG_STANDALONE = new Set([0x00,0x01,0xd0,0xd1,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9]);
-    const JPEG_DROP = { 0xe1: "APP1", 0xeb: "APP11", 0xed: "APP13", 0xfe: "COM" };
+    const JPEG_DROP = { 0xe1: "APP1", 0xe3: "APP3", 0xeb: "APP11", 0xec: "APP12", 0xed: "APP13", 0xfe: "COM" };
     const PNG_DROP = new Set(["tEXt", "zTXt", "iTXt", "eXIf", "caBX", "tIME"]);
     const WEBP_DROP = new Set(["EXIF", "XMP ", "C2PA", "JUMB"]);
     const dec = new TextDecoder("latin1");
@@ -125,7 +126,10 @@
           parts.push(new Uint8Array([0xff, marker]), u8.slice(i));
           break;
         }
-        if (JPEG_DROP[marker]) {
+        if (marker === 0xe2 && !dec.decode(u8.slice(i + 2, i + 14)).startsWith("ICC_PROFILE\0")) {
+          removed.push("APP2");
+          detectHints(u8.slice(i + 2, i + segLen)).forEach((h) => hints.add(h));
+        } else if (JPEG_DROP[marker]) {
           removed.push(JPEG_DROP[marker]);
           detectHints(u8.slice(i + 2, i + segLen)).forEach((h) => hints.add(h));
         } else {
@@ -136,7 +140,39 @@
       return { bytes: concatChunks(parts), removed, hints: [...hints].sort(), mime: "image/jpeg", ext: "jpg" };
     }
 
-    function stripPng(u8) {
+    async function inflateBytes(u8) {
+      if (typeof DecompressionStream === "undefined") return u8;
+      try {
+        const ds = new DecompressionStream("deflate");
+        const writer = ds.writable.getWriter();
+        writer.write(u8);
+        writer.close();
+        return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+      } catch {
+        return u8;
+      }
+    }
+
+    async function pngChunkText(type, payload) {
+      if (type === "zTXt") {
+        const sep = payload.indexOf(0);
+        if (sep !== -1 && sep + 2 <= payload.length && payload[sep + 1] === 0) {
+          return concatChunks([payload.slice(0, sep), new Uint8Array([32]), await inflateBytes(payload.slice(sep + 2))]);
+        }
+      } else if (type === "iTXt") {
+        const sep = payload.indexOf(0);
+        if (sep !== -1 && sep + 3 <= payload.length && payload[sep + 1] === 1 && payload[sep + 2] === 0) {
+          const p = payload.indexOf(0, sep + 3);
+          const p2 = p !== -1 ? payload.indexOf(0, p + 1) : -1;
+          if (p2 !== -1) {
+            return concatChunks([payload.slice(0, sep), new Uint8Array([32]), await inflateBytes(payload.slice(p2 + 1))]);
+          }
+        }
+      }
+      return payload;
+    }
+
+    async function stripPng(u8) {
       const sig = [0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
       if (!sig.every((b, idx) => u8[idx] === b)) throw new Error("Invalid PNG");
       const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
@@ -150,7 +186,8 @@
         if (i + total > u8.length) throw new Error("Truncated PNG chunk");
         if (PNG_DROP.has(type)) {
           removed.push(type);
-          detectHints(u8.slice(i + 8, i + 8 + len)).forEach((h) => hints.add(h));
+          const textBytes = await pngChunkText(type, u8.slice(i + 8, i + 8 + len));
+          detectHints(textBytes).forEach((h) => hints.add(h));
         } else {
           parts.push(u8.slice(i, i + total));
         }
@@ -191,9 +228,9 @@
       return { bytes: concatChunks([header, bodyBytes]), removed, hints: [...hints].sort(), mime: "image/webp", ext: "webp" };
     }
 
-    function stripLossless(u8) {
+    async function stripLossless(u8) {
       if (u8[0] === 0xff && u8[1] === 0xd8) return stripJpeg(u8);
-      if (u8[0] === 0x89 && u8[1] === 0x50) return stripPng(u8);
+      if (u8[0] === 0x89 && u8[1] === 0x50) return await stripPng(u8);
       if (u8.length >= 12 && dec.decode(u8.slice(0, 4)) === "RIFF" && dec.decode(u8.slice(8, 12)) === "WEBP") return stripWebp(u8);
       throw new Error("Unsupported format");
     }
@@ -280,10 +317,18 @@
 
       try {
         const buf = new Uint8Array(await file.arrayBuffer());
-        const res = stripLossless(buf);
-        let outBlob = new Blob([res.bytes], { type: res.mime });
-        if (reencodeBox.checked) {
-          outBlob = await reencodeCanvas(outBlob, res.mime);
+        let res;
+        let outBlob;
+        try {
+          res = await stripLossless(buf);
+          outBlob = new Blob([res.bytes], { type: res.mime });
+          if (reencodeBox.checked) {
+            outBlob = await reencodeCanvas(outBlob, res.mime);
+          }
+        } catch (losslessErr) {
+          if (!reencodeBox.checked) throw losslessErr;
+          outBlob = await reencodeCanvas(file, "image/png");
+          res = { removed: ["Re-encoded"], hints: [], ext: "png" };
         }
 
         const dot = file.name.lastIndexOf(".");
