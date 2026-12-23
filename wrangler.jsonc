@@ -1,0 +1,13 @@
+{
+  "name": "strip-ai-meta",
+  "compatibility_date": "2026-12-23",
+  "assets": {
+    "directory": "./public"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}
