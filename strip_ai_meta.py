@@ -4,19 +4,28 @@
 import argparse
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 AI_HINTS = (
     b"c2pa",
     b"jumbf",
+    b"contentcredentials",
     b"digitalsourcetype",
+    b"algorithmicmedia",
     b"trainedalgorithmicmedia",
     b"compositewithtrainedalgorithmicmedia",
     b"firefly",
+    b"generative fill",
     b"gemini",
-    b"midjourney",
+    b"imagen",
+    b"synthid",
+    b"openai",
+    b"chatgpt",
     b"dall-e",
+    b"midjourney",
     b"stable diffusion",
+    b"flux",
     b"comfyui",
     b"automatic1111",
     b"parameters",
@@ -24,8 +33,15 @@ AI_HINTS = (
 
 # JPEG markers that have no 2-byte length field
 JPEG_STANDALONE = {0x00, 0x01, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9}
-# APP1 (EXIF/XMP), APP11 (JUMBF/C2PA), APP13 (IPTC/Photoshop), COM (comment)
-JPEG_DROP = {0xE1: "APP1(EXIF/XMP)", 0xEB: "APP11(C2PA/JUMBF)", 0xED: "APP13(IPTC)", 0xFE: "COM"}
+# APP1 (EXIF/XMP), APP3 (Meta), APP11 (JUMBF/C2PA), APP12 (Ducky), APP13 (IPTC/Photoshop), COM
+JPEG_DROP = {
+    0xE1: "APP1(EXIF/XMP)",
+    0xE3: "APP3(Meta)",
+    0xEB: "APP11(C2PA/JUMBF)",
+    0xEC: "APP12(Ducky)",
+    0xED: "APP13(IPTC)",
+    0xFE: "COM",
+}
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 PNG_DROP = {b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"caBX", b"tIME"}
@@ -69,7 +85,10 @@ def strip_jpeg(data: bytes) -> tuple[bytes, list[str], list[str]]:
             out.extend((0xFF, marker))
             out.extend(data[i:])
             break
-        if marker in JPEG_DROP:
+        if marker == 0xE2 and not seg.startswith(b"ICC_PROFILE\x00"):
+            removed.append("APP2(Meta)")
+            hints.extend(_detect_hints(seg))
+        elif marker in JPEG_DROP:
             removed.append(JPEG_DROP[marker])
             hints.extend(_detect_hints(seg))
         else:
@@ -77,6 +96,29 @@ def strip_jpeg(data: bytes) -> tuple[bytes, list[str], list[str]]:
             out.extend(data[i : i + seg_len])
         i += seg_len
     return bytes(out), removed, sorted(set(hints))
+
+
+def _png_chunk_text(ctype: bytes, payload: bytes) -> bytes:
+    if ctype == b"zTXt":
+        sep = payload.find(b"\x00")
+        if sep != -1 and sep + 2 <= len(payload) and payload[sep + 1] == 0:
+            try:
+                return payload[:sep] + b" " + zlib.decompress(payload[sep + 2 :])
+            except zlib.error:
+                pass
+    elif ctype == b"iTXt":
+        sep = payload.find(b"\x00")
+        if sep != -1 and sep + 3 <= len(payload) and payload[sep + 1] == 1 and payload[sep + 2] == 0:
+            # Skip language tag and translated keyword (two null-terminated strings)
+            p = payload.find(b"\x00", sep + 3)
+            if p != -1:
+                p2 = payload.find(b"\x00", p + 1)
+                if p2 != -1:
+                    try:
+                        return payload[:sep] + b" " + zlib.decompress(payload[p2 + 1 :])
+                    except zlib.error:
+                        pass
+    return payload
 
 
 def strip_png(data: bytes) -> tuple[bytes, list[str], list[str]]:
@@ -96,7 +138,7 @@ def strip_png(data: bytes) -> tuple[bytes, list[str], list[str]]:
             raise ValueError("Truncated PNG chunk body")
         if ctype in PNG_DROP:
             removed.append(ctype.decode("ascii"))
-            hints.extend(_detect_hints(data[i + 8 : i + 8 + length]))
+            hints.extend(_detect_hints(_png_chunk_text(ctype, data[i + 8 : i + 8 + length])))
         else:
             out.extend(data[i : i + total])
         i += total
