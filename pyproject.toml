@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strip-ai-meta"
+version = "0.1.0"
+description = "Losslessly strip AI-generation metadata (EXIF, XMP, IPTC, C2PA/JUMBF) from JPEG, PNG, and WebP images."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+strip-ai-meta = "strip_ai_meta:main"
+
+[tool.setuptools]
+py-modules = ["strip_ai_meta"]
