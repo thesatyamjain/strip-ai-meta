@@ -1,4 +1,4 @@
-/* hallmark · v2.0.0 · theme: vantage (dealt 2/3, steel) · genre: modern-minimal · scope: app · posture: restrained · nav: edge-aligned · footer: single-line · signature: corner-tick drop stage + ruled scan log */
+/* Hallmark · v2.0.0 · theme: vantage (dealt 2/3, steel) · genre: modern-minimal · scope: app · posture: restrained · nav: edge-aligned · footer: single-line · signature: corner-tick drop stage + ruled scan log */
 /* critique: mobile-first dark instrument ground with Geologica 300/400 tabular figures, corner-tick frame, stacked mobile scan rows, and lime reserved for primary action, active switch, and detected AI flags */
 
 :root {
@@ -69,14 +69,19 @@ a, button, input, [tabindex] {
 
 header {
   border-bottom: var(--rule-hair) solid var(--color-rule);
-  padding: 16px 0;
+  background: var(--color-paper);
+  min-height: 56px;
+  display: flex;
+  align-items: center;
 }
 
 .nav {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: nowrap;
 }
 
 .brand {
@@ -84,6 +89,7 @@ header {
   font-weight: 400;
   font-size: 16px;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .nav-link {
@@ -91,6 +97,8 @@ header {
   font-size: 15px;
   font-weight: 400;
   text-decoration: none;
+  white-space: nowrap;
+  padding: 8px 0;
   transition: color var(--dur-short) var(--ease-out);
 }
 
