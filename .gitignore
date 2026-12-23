@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.env*
+*_clean.*
+.wrangler/
+node_modules/
